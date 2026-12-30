@@ -86,3 +86,12 @@
 #kr-dialog .kr-header{flex-wrap:wrap}
 #kr-dialog .kr-header>.kr-row{flex:0 1 auto;max-width:100%}
 #kr-dialog .kr-import-strip{flex-wrap:wrap}
+
+/* Keep navigation fixed within the dialog; only the content pane scrolls. */
+#kr-dialog[open]{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+#kr-dialog .kr-header,#kr-dialog .kr-nav,#kr-dialog .kr-status{flex:0 0 auto}
+#kr-dialog .kr-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scroll-behavior:auto!important;-webkit-overflow-scrolling:touch}
+#kr-dialog .kr-body>*{flex-shrink:0}
+#kr-dialog .kr-file-box{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px dashed var(--kr-edge);border-radius:10px;background:var(--kr-panel);min-width:0}
+#kr-dialog .kr-file-box>.kr-btn{width:100%;min-height:max(44px,var(--kr-control))}
+#kr-dialog .kr-file-name{font-size:.85em;overflow-wrap:anywhere;text-align:center;color:var(--kr-fg)}
