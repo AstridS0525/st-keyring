@@ -2,7 +2,8 @@
  // ST loads extensions as module scripts; import.meta.url is authoritative.
  const C=await import(new URL('./core.mjs',import.meta.url));
  const {nativeApply}=await import(new URL('./native.mjs',import.meta.url));
- const MODULE='keyring_v1';
+ const {scanLegacy,mergeLegacy}=await import(new URL('./legacy.mjs',import.meta.url));
+ const MODULE='keyring_v1',UI_MODULE='keyring_ui_v1';
  if(document.getElementById('kr-launch'))return;
  const ctx=()=>globalThis.SillyTavern?.getContext?.();
  const getStore=()=>ctx()?.extensionSettings;
@@ -13,6 +14,8 @@
  const row=(...children)=>{const x=el('div','kr-row');x.append(...children);return x;};
  const small=t=>el('div','kr-muted',t);
  const title=t=>el('h3','',t);
+ const prefs=()=>getStore()[UI_MODULE]||{};
+ const theme=()=>{const v=prefs(),mode=['auto','light','dark'].includes(v.mode)?v.mode:'auto';let light=mode==='light';if(mode==='auto'){const probe=el('span');probe.style.color='var(--SmartThemeBodyColor, #e5e3de)';dialog.append(probe);const c=getComputedStyle(probe).color.match(/[\d.]+/g)?.map(Number)||[229,227,222];probe.remove();light=(c[0]*.2126+c[1]*.7152+c[2]*.0722)<140;}dialog.dataset.krTheme=mode;dialog.dataset.krScheme=mode==='dark'?'dark':light?'light':'dark';dialog.dataset.krDensity=v.density==='compact'?'compact':'comfortable';};
  const b=(label,fn,cls='')=>{const x=el('button','kr-btn '+cls,label);x.type='button';x.onclick=()=>{if(!busy)Promise.resolve().then(fn).catch(e=>tell(e.message||'操作失败',true));};return x;};
  const input=(placeholder,value='',type='text')=>{const x=el('input','kr-input');x.type=type;x.placeholder=placeholder;x.value=value;x.autocomplete='off';x.spellcheck=false;return x;};
  const area=(placeholder,value='')=>{const x=el('textarea','kr-input');x.placeholder=placeholder;x.value=value;x.autocomplete='off';x.spellcheck=false;return x;};
@@ -37,9 +40,10 @@
  function form(head,fields,save,back=render){body.replaceChildren(title(head),...fields,row(b('返回',back),b('保存',()=>run(save),'kr-primary')));}
  function download(obj,name){const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download=name;d.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);}
  function render(){
-  header.replaceChildren(stack(el('div','kr-brand','⚿  KEYRING'),el('div','kr-sub','钥匙环 · API 管理器')),row(data?b('锁定',lock):el('span'),b('关闭',()=>dialog.close())));
+  theme();
+  header.replaceChildren(stack(el('div','kr-brand','⚿  KEYRING'),el('div','kr-sub','钥匙环 · v1.1.0')),row(b('外观',appearanceView),data?b('锁定',lock):el('span'),b('关闭',()=>dialog.close())));
   nav.replaceChildren();body.replaceChildren();status.textContent=message;
-  if(!data){unlockView();return;}
+  if(!data){nav.hidden=true;unlockView();return;}nav.hidden=false;
   for(const [id,label] of [['sites','站点'],['apps','应用'],['backup','备份'],['trash','回收站']])nav.append(b(label,()=>{tab=id;render();},tab===id?'kr-active':''));
   if(tab==='sites')sitesView();if(tab==='apps')appsView();if(tab==='backup')backupView();if(tab==='trash')trashView();
  }
@@ -54,19 +58,43 @@
  function sitesView(){
   const search=input('搜索名称、地址、分组、模型',query),groups=[...new Set(data.sites.map(s=>s.group).filter(Boolean))];
   const filter=select([['','全部分组'],...groups.map(g=>[g,g])],group);
-  const list=el('div','kr-stack');const refresh=()=>{list.replaceChildren();const q=query.toLowerCase();const sites=data.sites.filter(s=>(!group||s.group===group)&&[s.name,s.url,s.group,s.model,...s.models.map(m=>m.id+' '+m.alias)].join(' ').toLowerCase().includes(q)).sort((a,b)=>Number(b.pin)-Number(a.pin));for(const s of sites)list.append(siteCard(s));if(!sites.length)list.append(el('div','kr-empty','没有匹配站点。添加一个站点开始。'));};
+  const list=el('div','kr-site-list');const refresh=()=>{list.replaceChildren();const q=query.toLowerCase();const sites=data.sites.filter(s=>(!group||s.group===group)&&[s.name,s.url,s.group,s.model,...s.models.map(m=>m.id+' '+m.alias)].join(' ').toLowerCase().includes(q)).sort((a,b)=>Number(b.pin)-Number(a.pin));for(const s of sites)list.append(siteCard(s));if(!sites.length)list.append(el('div','kr-empty','没有匹配站点。添加一个站点开始。'));};
   search.oninput=()=>{query=search.value;refresh();};filter.onchange=()=>{group=filter.value;refresh();};
-  body.append(row(el('div','kr-count',data.sites.length+' 个站点 · '+data.sites.reduce((n,s)=>n+s.keys.length,0)+' 把钥匙'),b('+ 站点',()=>siteForm(),'kr-primary')),row(search,filter),list);refresh();
+  const controls=row(el('div','kr-count',data.sites.length+' 个站点 · '+data.sites.reduce((n,s)=>n+s.keys.length,0)+' 把钥匙'),b('+ 站点',()=>siteForm(),'kr-primary'));controls.classList.add('kr-controls');
+  const previous=getStore()['api-config-manager']?.configs;
+  const migrate=el('section','kr-import-strip');migrate.append(stack(el('strong','','从旧 API 管理器导入'),small(Array.isArray(previous)?'检测到 '+previous.length+' 条旧配置':'扫描已保存的 API Config Manager 配置')),b('扫描导入',legacyView,'kr-primary'));
+  body.append(controls,migrate,row(search,filter),list);refresh();
+ }
+ function appearanceView(){
+  const p=prefs(),mode=select([['auto','跟随酒馆主题'],['light','浅色'],['dark','深色']],p.mode||'auto'),density=select([['comfortable','舒适'],['compact','紧凑']],p.density||'comfortable');
+  body.replaceChildren(title('外观设置'),small('默认继承酒馆主题色与字体；手动浅色/深色仅影响钥匙环。'),field('配色',mode),field('列表密度',density),row(b('返回',render),b('保存外观',()=>{getStore()[UI_MODULE]={mode:mode.value,density:density.value};ctx().saveSettingsDebounced();render();tell('外观已更新');},'kr-primary')));
+ }
+ function legacyView(){
+  if(!data)throw Error('请先解锁钥匙环');
+  const scan=scanLegacy(getStore());
+  body.replaceChildren(title('迁移旧 API 配置'),small('API Config Manager · Lorenzzz-Elio。只读旧扩展设置，不请求任何 API、不删除或更改旧配置。'));
+  if(!scan.found||!scan.total){body.append(el('div','kr-empty',scan.found?'旧管理器没有保存配置。':'此酒馆未检测到旧管理器的保存数据。'),b('返回',render));return;}
+  const chosen=new Set(scan.items.map(x=>x.index)),list=el('div','kr-stack'),summary=el('div','kr-migration-summary'),buttons=[];
+  const update=()=>{const selected=scan.items.filter(x=>chosen.has(x.index));const plan=mergeLegacy(data,selected);summary.textContent='选中 '+selected.length+' / '+scan.total+' 条 · 新增 '+plan.stats.sites+' 个站点 · '+plan.stats.keys+' 把 Key · '+plan.stats.duplicates+' 把重复跳过';applyImport.disabled=!selected.length;};
+  for(const item of scan.items){
+   const cb=el('input');cb.type='checkbox';cb.checked=true;cb.setAttribute('aria-label','导入 '+item.name);cb.onchange=()=>{if(cb.checked)chosen.add(item.index);else chosen.delete(item.index);update();};buttons.push([cb,item.index]);
+   const label=el('label','kr-legacy-item');const info=stack(el('strong','',item.name),small(item.url),small([item.group,item.model,item.key?'含密钥（不显示）':item.reason].filter(Boolean).join(' · ')));label.append(cb,info);list.append(label);
+  }
+  const applyImport=b('导入所选',()=>run(async()=>{const selected=scan.items.filter(x=>chosen.has(x.index));if(!selected.length)return;const plan=mergeLegacy(data,selected);await persist(plan.data);tab='sites';expanded='';query='';group='';render();tell('迁移完成：新增 '+plan.stats.sites+' 个站点、'+plan.stats.keys+' 把 Key，跳过 '+plan.stats.duplicates+' 把重复密钥。');}),'kr-primary');
+  body.append(summary,row(b('全选',()=>{for(const [cb,i] of buttons){cb.checked=true;chosen.add(i);}update();}),b('取消全选',()=>{for(const [cb] of buttons)cb.checked=false;chosen.clear();update();})),list);
+  if(scan.skipped.length){const skipped=el('details','kr-skipped');skipped.append(el('summary','',scan.skipped.length+' 条不支持的配置（点击查看原因）'));for(const x of scan.skipped)skipped.append(small((x.name||'配置 '+(x.index+1))+' · '+x.reason));body.append(skipped);}
+  if(!scan.items.length)body.append(el('div','kr-empty','没有可导入的 Custom 站点。'));
+  const actions=row(b('返回',render),applyImport);actions.classList.add('kr-migration-actions');body.append(small('相同地址合并；原配置名作为 Key 名。已有默认模型和分组保留。只有隐藏引用的配置仅导入地址和模型。'),actions);update();
  }
  function siteCard(s){
   const card=el('section','kr-card'),head=b((s.pin?'★  ':'')+s.name+'  '+(expanded===s.id?'−':'+'),()=>{expanded=expanded===s.id?'':s.id;render();},'kr-cardhead');
-  card.append(head,small(s.url),small([s.group,s.keys.length+' 把钥匙',s.model||'未选择模型'].filter(Boolean).join(' · ')));
+  card.classList.toggle('kr-expanded',expanded===s.id);head.setAttribute('aria-expanded',String(expanded===s.id));card.append(head,small(s.url),small([s.group,s.keys.length+' 把钥匙',s.model||'未选择模型'].filter(Boolean).join(' · ')));
   if(expanded!==s.id)return card;
   card.append(row(b('编辑',()=>siteForm(s)),b(s.pin?'取消置顶':'置顶',()=>mutate(n=>n.sites.find(x=>x.id===s.id).pin=!s.pin)),b('删除站点',()=>{if(confirm('移入回收站？原生酒馆已保存的密钥不会被删除。'))return mutate(n=>C.removeSite(n,s.id));},'kr-danger')));
   card.append(title('密钥'),b('+ 批量添加 Key',()=>keyForm(s),'kr-primary'));
   for(const k of s.keys){
     const line=el('div','kr-key');const details=stack(el('strong','',k.name),small(C.mask(k.value)+' · '+k.state+(k.expiry?' · '+k.expiry:'')));
-    line.append(row(b(k.id===s.defaultKey?'●':'○',()=>mutate(n=>n.sites.find(x=>x.id===s.id).defaultKey=k.id,'已设为默认密钥'),'kr-dot'),details),row(b('复制',()=>copyKey(k)),b('编辑',()=>keyForm(s,k)),b('测试',()=>test(s,k)),b('试发',()=>generationTest(s,k)),b('删除',()=>{if(confirm('移入回收站？酒馆原生密钥不会被删除。'))return mutate(n=>C.removeKey(n,n.sites.find(x=>x.id===s.id),k.id));},'kr-danger')));card.append(line);
+    line.classList.add('kr-keyline');line.append(row(b(k.id===s.defaultKey?'●':'○',()=>mutate(n=>n.sites.find(x=>x.id===s.id).defaultKey=k.id,'已设为默认密钥'),'kr-dot'),details),row(b('复制',()=>copyKey(k)),b('编辑',()=>keyForm(s,k)),b('测试',()=>test(s,k)),b('试发',()=>generationTest(s,k)),b('删除',()=>{if(confirm('移入回收站？酒馆原生密钥不会被删除。'))return mutate(n=>C.removeKey(n,n.sites.find(x=>x.id===s.id),k.id));},'kr-danger')));card.append(line);
   }
   const pick=select([['','站点默认模型'],...s.models.filter(m=>!m.hidden||m.id===s.model).sort((a,b)=>Number(b.favorite)-Number(a.favorite)).map(m=>[m.id,(m.favorite?'★ ':'')+(m.alias||m.id)])],s.model);
   if(s.model&&!s.models.some(m=>m.id===s.model)){const o=el('option','',s.model);o.value=s.model;pick.append(o);pick.value=s.model;}
@@ -116,7 +144,7 @@
  function backupView(){
   const choose=el('input');choose.type='file';choose.accept='.json,application/json';choose.className='kr-input';const pw=input('备份导入密码','','password');
   const exportPw=input('至少 8 字符（可与主密码不同）','','password');const scope=select([['','全部站点（完整备份）'],...data.sites.map(s=>[s.id,s.name])],'');
-  body.append(title('加密完整备份'),small('包含站点、密钥、模型、绑定与回收站。请妥善保管密码。'),field('备份密码',exportPw),field('导出范围',scope),b('导出加密 JSON',()=>run(async()=>{const selected=scope.value?{...C.fresh(),sites:data.sites.filter(s=>s.id===scope.value),bindings:data.bindings.filter(a=>a.siteId===scope.value),trash:data.trash.filter(t=>t.siteId===scope.value||t.item?.id===scope.value)}:data;const o=await C.seal(selected,exportPw.value);download(o,'Keyring-backup-'+new Date().toISOString().slice(0,10)+'.json');exportPw.value='';tell('已发起加密备份下载');}),'kr-primary'),title('无密钥分享'),small('仅站点地址、名称、分组和模型信息；不含备注、密钥、绑定及回收站。'),b('导出站点配置',()=>{if(confirm('名称、地址、模型、分组会明文导出，请确认没有在这些字段填写敏感信息。'))download(C.publicData(data),'Keyring-public.json');}),title('导入 / 迁移'),field('JSON 文件',choose),field('加密文件密码（明文格式留空）',pw),b('预览导入',()=>run(async()=>{const f=choose.files[0];if(!f)throw Error('请选择文件');if(f.size>12*1024*1024)throw Error('文件过大');let raw;try{raw=JSON.parse(await f.text());}catch{throw Error('JSON 解析失败');}const encrypted=raw?.format==='keyring-encrypted-v1';if(encrypted){raw=await C.unseal(raw,pw.value);validateFull(raw);}pw.value='';const merged=C.merge(data,raw),st=merged.stats;
+  body.append(title('迁移旧 API 配置'),b('扫描旧 API 管理器',legacyView,'kr-primary'),small('从同一酒馆内 API Config Manager 的保存数据迁移。'),title('加密完整备份'),small('包含站点、密钥、模型、绑定与回收站。请妥善保管密码。'),field('备份密码',exportPw),field('导出范围',scope),b('导出加密 JSON',()=>run(async()=>{const selected=scope.value?{...C.fresh(),sites:data.sites.filter(s=>s.id===scope.value),bindings:data.bindings.filter(a=>a.siteId===scope.value),trash:data.trash.filter(t=>t.siteId===scope.value||t.item?.id===scope.value)}:data;const o=await C.seal(selected,exportPw.value);download(o,'Keyring-backup-'+new Date().toISOString().slice(0,10)+'.json');exportPw.value='';tell('已发起加密备份下载');}),'kr-primary'),title('无密钥分享'),small('仅站点地址、名称、分组和模型信息；不含备注、密钥、绑定及回收站。'),b('导出站点配置',()=>{if(confirm('名称、地址、模型、分组会明文导出，请确认没有在这些字段填写敏感信息。'))download(C.publicData(data),'Keyring-public.json');}),title('导入 / 迁移'),field('JSON 文件',choose),field('加密文件密码（明文格式留空）',pw),b('预览导入',()=>run(async()=>{const f=choose.files[0];if(!f)throw Error('请选择文件');if(f.size>12*1024*1024)throw Error('文件过大');let raw;try{raw=JSON.parse(await f.text());}catch{throw Error('JSON 解析失败');}const encrypted=raw?.format==='keyring-encrypted-v1';if(encrypted){raw=await C.unseal(raw,pw.value);validateFull(raw);}pw.value='';const merged=C.merge(data,raw),st=merged.stats;
   body.replaceChildren(title('导入预览'),small('新增 '+st.sites+' 个站点 · '+st.keys+' 把密钥 · 跳过 '+st.duplicates+' 把重复密钥 · '+st.bindings+' 个绑定。合并保留当前同地址站点设置；不合并回收站。'),row(b('取消',render),b('合并导入',()=>run(async()=>{await persist(merged.data);grants.clear();render();tell('导入完成');}),'kr-primary')));
   if(encrypted)body.append(small('完整恢复会替换当前库，包括回收站；已导入的原生密钥 ID 将清除，应用绑定停用。建议先备份当前库。'),b('完整恢复（替换）',()=>{if(!confirm('确定替换当前整个密钥库？此操作不可撤销。'))return;return run(async()=>{const n=structuredClone(raw);for(const s of [...n.sites,...n.trash.filter(t=>t.kind==='site').map(t=>t.item)])for(const k of s.keys)delete k.nativeId;for(const t of n.trash.filter(t=>t.kind==='key'))delete t.item.nativeId;for(const a of n.bindings)a.enabled=false;await persist(n);grants.clear();render();tell('完整恢复成功');});},'kr-danger'));
  })),title('修改主密码'),b('更换密码',()=>{const p=input('新密码','','password'),p2=input('确认','','password');form('更换主密码',[field('新密码',p),field('再次输入',p2)],async()=>{if(p.value!==p2.value)throw Error('密码不一致');await persist(data,p.value);password=p.value;render();tell('密码已更新；旧备份仍使用旧密码');});}));
@@ -124,7 +152,7 @@
  function trashView(){body.append(title('回收站'),small('软删除的密钥仍保留在加密库。彻底删除仅影响 Keyring，不会撤销服务商或酒馆原生密钥。'));for(const t of data.trash){const x=el('section','kr-card');x.append(el('strong','',t.item.name),small((t.kind==='key'?'密钥':'站点')+' · '+new Date(t.at).toLocaleString()),row(b('恢复',()=>mutate(n=>C.restore(n,t.id))),b('彻底删除',()=>{if(confirm('永久删除此条目？'))return mutate(n=>n.trash=n.trash.filter(x=>x.id!==t.id));},'kr-danger')));body.append(x);}if(!data.trash.length)body.append(el('div','kr-empty','回收站为空'));else body.append(b('清空回收站',()=>{if(confirm('永久清空全部条目？'))return mutate(n=>n.trash=[]);},'kr-danger'));}
  // No raw credential API: apps receive only sanitized metadata and model responses.
  const api=Object.freeze({
-  version:'1.0.0',list:()=>data?data.bindings.map(a=>({name:a.name,enabled:a.enabled,site:data.sites.find(s=>s.id===a.siteId)?.name||null})):[],
+  version:'1.1.0',list:()=>data?data.bindings.map(a=>({name:a.name,enabled:a.enabled,site:data.sites.find(s=>s.id===a.siteId)?.name||null})):[],
   async request(name,messages,{maxTokens=512,signal}={}){
    if(!data||busy)throw Error('Keyring locked or busy');const a=data.bindings.find(x=>x.name===name&&x.enabled);if(!a)throw Error('Keyring binding not enabled');
    const config=C.resolve(data,a.siteId,a.keyId,a.model);if(!config.model)throw Error('No model');

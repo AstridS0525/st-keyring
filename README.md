@@ -1,4 +1,4 @@
-# Keyring · 钥匙环 v1.0.0
+# Keyring · 钥匙环 v1.1.0
 SillyTavern 前端扩展 / Sol & Luna
 
 ## Git 地址安装（推荐）
@@ -29,6 +29,13 @@ https://github.com/AstridS0525/st-keyring.git
 - 选好默认密钥和模型，点「应用到酒馆主对话」，确认后调用酒馆原生 secret 接口并配置 Chat Completion → Custom (OpenAI-compatible)。连接是否成功以酒馆原生 API 面板为准。不会自动改预设或轮换密钥。生成中不能切换。旧 Custom 请求头/请求体非空时会拒绝切换，请自行检查清空；新版命名 Custom Provider 应先改为 Manual Custom。
 - 原生库 Key 会按站点和 Key 名称标记 Keyring。Keyring 重用已知的原生密钥 id；服务端原生秘密文件不由本扩展加密。删除 Keyring 条目不会删除酒馆原生 Key，也不会撤销远端 Key，请按需在酒馆原生密钥管理和站点控制台删除/撤销。
 - 如果切换未获完整确认，检查原生配置和密钥，插件不会自动恢复可能错配的旧地址。遇到兼容性问题可用复制地址、模型、密钥手动填入酒馆。
+
+## 迁移旧 API Config Manager（v1.1）
+
+- 支持 Lorenzzz-Elio/api-config-manager v1.3.1（源码字段 extension_settings["api-config-manager"].configs）。在同一酒馆创建/解锁钥匙环后，站点页点「扫描导入」。预览、勾选、确认即可导入。
+- 读取 Custom 配置的名称、分组、customUrl/url、key 与 model。相同地址合并，原配置名作为新密钥名称，重复 Key 跳过，模型汇集到站点。现有站点的名称、分组、默认模型优先保留。未保存明文 Key 或只有秘密引用时仅导入站点与模型，不尝试解锁原生密钥。
+- Google AI Studio 待专门适配，非 Custom、无有效地址、非受支持 HTTPS 或本机 HTTP 的配置跳过并说明原因。不读取其他插件、不写入原配置、不发起远端请求。旧插件明文数据仍留在原扩展设置，迁移验证成功后可自行整理旧插件；不会自动删除。
+- 「外观」可选择跟随酒馆/浅色/深色及舒适/紧凑，手机单列、宽屏双列，展开站点横跨全宽。设置单独保存，不改变密钥库格式。
 
 ## 迁移备份
 「备份」→ 设置独立备份密码 → 选择全部或一个站点 → 导出加密 JSON。
