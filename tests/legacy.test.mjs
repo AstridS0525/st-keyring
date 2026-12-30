@@ -12,11 +12,11 @@ const settings={'api-config-manager':{configs:[
 ]},unrelated:{configs:[{key:'never-read'}]}};
 const original=structuredClone(settings);
 const scan=scanLegacy(settings);
-assert.equal(scan.total,7);assert.equal(scan.items.length,4);assert.equal(scan.skipped.length,3);
+assert.equal(scan.total,7);assert.equal(scan.items.length,5);assert.equal(scan.skipped.length,2);assert.equal(scan.items[4].insecure,true);assert.equal(scan.items[4].url,'http://remote.invalid/v1');
 assert.equal(scan.items[3].key,'');
 assert.deepEqual(settings,original);
 const merged=mergeLegacy(fresh(),scan.items);
-assert.equal(merged.stats.sites,2);assert.equal(merged.stats.keys,2);assert.equal(merged.stats.duplicates,1);
+assert.equal(merged.stats.sites,3);assert.equal(merged.stats.keys,3);assert.equal(merged.stats.duplicates,1);
 assert.deepEqual(merged.data.sites[0].models.map(m=>m.id),['model-a','model-b','model-c']);
 assert.equal(merged.data.sites[0].keys[1].name,'备用');
 assert.equal(merged.data.sites[0].model,'model-a');

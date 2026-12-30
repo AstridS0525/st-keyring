@@ -1,4 +1,4 @@
-import {root,text,makeKey,merge} from './core.mjs';
+import {root,text,makeKey,merge,isRemoteHttp} from './core.mjs';
 // Source contract verified against Lorenzzz-Elio/api-config-manager v1.3.1.
 // Only this named extension's config array is read. No network, storage enumeration,
 // current secret exposure, or writes to the old manager.
@@ -16,7 +16,7 @@ export function scanLegacy(settings){
   }
   let url;
   try{url=root(typeof x.customUrl==='string'&&x.customUrl.trim()?x.customUrl:x.url||'');}
-  catch{skipped.push({index,name,reason:'地址缺失、格式无效或不是受支持的 HTTPS / 本机 HTTP'});return;}
+  catch(e){skipped.push({index,name,reason:e.message||'地址格式无效'});return;}
   const raw=typeof x.key==='string'?x.key.trim():'';
   // Do not turn placeholder masks into usable keys; never resolve native secret IDs.
   let key='',reason='';
@@ -24,7 +24,7 @@ export function scanLegacy(settings){
    try{if(raw.length>8192)throw Error();key=makeKey(raw).value;}catch{reason='密钥格式无效，需手动补充';}
   }else{reason='无明文密钥或仅有隐藏引用，需手动补充';}
   const model=text(x.model,500);
-  items.push({index,name,url,group:text(x.group,80),model,key,reason});
+  items.push({index,name,url,group:text(x.group,80),model,key,reason,insecure:isRemoteHttp(url)});
  });
  return {found:true,total:configs.length,items,skipped};
 }

@@ -76,3 +76,5 @@
 #kr-dialog .kr-cardhead{background:transparent;border:0;padding:0;font-size:1.06em;font-weight:700;text-align:left;min-height:32px}
 #kr-dialog .kr-migration-actions{position:sticky;bottom:0;z-index:2;padding:9px 0 3px;background:linear-gradient(var(--kr-bg),var(--kr-bg)),var(--kr-base);border-top:1px solid var(--kr-edge)}
 #kr-dialog .kr-migration-actions>.kr-primary{flex:1}
+
+#kr-dialog .kr-http-warn{font-size:.79em;color:var(--kr-fg);background:color-mix(in srgb,#bc8e49 14%,transparent);border:1px solid color-mix(in srgb,#bc8e49 55%,transparent);padding:5px 8px;border-radius:7px;overflow-wrap:anywhere;}

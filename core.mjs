@@ -4,12 +4,19 @@ export const uid=()=>crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto
 export const text=(v,max=300)=>typeof v==='string'?v.trim().slice(0,max):'';
 export const mask=v=>v.length>8?'•••• '+v.slice(-4):'••••';
 export function root(value){
- const u=new URL(value.trim());
- if(u.username||u.password||u.search||u.hash) throw Error('地址不能包含账号、密码、查询参数或片段');
- if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))throw Error('仅支持 HTTPS 或本机 HTTP 地址');
+ if(typeof value!=='string'||!value.trim())throw Error('地址为空');
+ const clean=value.trim();
+ if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(clean))throw Error('地址缺少 http:// 或 https:// 协议');
+ if(!/^https?:\/\//i.test(clean))throw Error('仅支持 HTTP 或 HTTPS 地址');
+ if(/[\s\x00-\x1f\x7f]/.test(clean))throw Error('地址包含空格或控制字符');
+ let u;try{u=new URL(clean);}catch{throw Error('地址格式无效（请检查域名、IP 或端口）');}
+ if(u.username||u.password||u.search||u.hash)throw Error('地址不能包含账号、密码、查询参数或片段');
  let p=u.pathname.replace(/\/+$/,'').replace(/\/(chat\/completions|models)$/,'');
  return u.origin+p;
 }
+// Storage permits remote HTTP; direct credential-bearing traffic does not.
+export function isRemoteHttp(value){const u=new URL(root(value));return u.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname);}
+export function requireDirectTransport(value){if(isRemoteHttp(value))throw Error('远程 HTTP 不允许钥匙环直连测试或第三方请求。请优先使用服务商提供的 HTTPS；也可在明确确认风险后应用原生酒馆连接。');}
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const b64=b=>{let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
 const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -40,4 +47,4 @@ export function merge(data,input){
  return {data:out,stats};
 }
 export function statusFor(code){return code===401||code===403?'鉴权失败':code===402?'已耗尽':code===429?'限流':code>=200&&code<300?'可用':'待确认';}
-export async function request(config,path,{method='GET',body,signal}={}){const url=root(config.s.url)+path;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)controller.abort();try{const r=await fetch(url,{method,headers:{Authorization:'Bearer '+config.k.value,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal});if(!r.ok)return {ok:false,status:r.status};const data=await r.json();return {ok:true,status:r.status,data};}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}}
+export async function request(config,path,{method='GET',body,signal}={}){requireDirectTransport(config.s.url);const url=root(config.s.url)+path;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)controller.abort();try{const r=await fetch(url,{method,headers:{Authorization:'Bearer '+config.k.value,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal});if(!r.ok)return {ok:false,status:r.status};const data=await r.json();return {ok:true,status:r.status,data};}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}}

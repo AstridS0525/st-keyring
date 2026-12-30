@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {fresh,makeSite,addKeys,seal,unseal,merge,publicData,removeKey,restore,removeSite,resolve,root,statusFor,request} from '../core.mjs';
+import {fresh,makeSite,addKeys,seal,unseal,merge,publicData,removeKey,restore,removeSite,resolve,root,statusFor,request,isRemoteHttp,requireDirectTransport} from '../core.mjs';
 import {nativeApply} from '../native.mjs';
 const d=fresh(),s=makeSite({name:'测试站点',url:'https://api.example.com/v1/'});d.sites.push(s);
 assert.equal(root('https://api.example.com/v1/chat/completions'),'https://api.example.com/v1');
-assert.throws(()=>root('https://u:p@api.example.com/v1'));assert.throws(()=>root('http://api.example.com/v1'));assert.throws(()=>root('https://api.example.com/?key=abc'));
+assert.throws(()=>root('https://u:p@api.example.com/v1'));assert.equal(root('http://api.example.com:9800/v1/'),'http://api.example.com:9800/v1');assert.equal(isRemoteHttp('http://api.example.com:9800/v1'),true);assert.equal(isRemoteHttp('http://127.0.0.1:8000/v1'),false);assert.throws(()=>requireDirectTransport('http://api.example.com/v1'));assert.throws(()=>root('api.example.com/v1'),/缺少/);assert.throws(()=>root('https://api.example.com/?key=abc'));
 assert.equal(addKeys(s,'test-secret-A\ntest-secret-B\ntest-secret-A'),2);s.models.push({id:'demo',alias:'测试',favorite:true});s.model='demo';assert.equal(resolve(d,s.id,'','').k.value,'test-secret-A');
 d.bindings.push({id:'app1',name:'demo',siteId:s.id,keyId:s.keys[1].id,model:'demo',enabled:true});
 const encrypted=await seal(d,'fake-password-123');assert(!JSON.stringify(encrypted).includes('test-secret'));assert.deepEqual(await unseal(encrypted,'fake-password-123'),d);await assert.rejects(()=>unseal(encrypted,'wrong'));
@@ -26,3 +26,12 @@ for(const modern of [false,true]){
  await assert.rejects(()=>nativeApply(resolve(d,s.id,'','demo'),{ctx:{},main:{isGenerating:()=>true},openai,secrets,jq}));
 }
 console.log('PASS: vault encryption, integrity, merge, public export, trash, URL safety, HTTP contract, native adapter mocks (old/new)');
+
+const remote=makeSite({name:'远程 HTTP',url:'http://api.example.invalid:9800/v1'});addKeys(remote,'fake-http-key');remote.model='fake-model';
+const httpConfig={s:remote,k:remote.keys[0],model:remote.model};let fetched=false;
+globalThis.fetch=async()=>{fetched=true;throw Error('must not fetch');};
+await assert.rejects(()=>request(httpConfig,'/models'),/远程 HTTP/);
+assert.equal(fetched,false);globalThis.fetch=original;
+await assert.rejects(()=>nativeApply(httpConfig,{}),/明确确认/);
+const httpVault=fresh();httpVault.sites.push(remote);assert.deepEqual(await unseal(await seal(httpVault,'http-demo-password'),'http-demo-password'),httpVault);
+console.log('PASS: remote HTTP storage/port preservation, direct request and native authorization guards');

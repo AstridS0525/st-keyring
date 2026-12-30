@@ -41,7 +41,7 @@
  function download(obj,name){const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download=name;d.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);}
  function render(){
   theme();
-  header.replaceChildren(stack(el('div','kr-brand','⚿  KEYRING'),el('div','kr-sub','钥匙环 · v1.1.0')),row(b('外观',appearanceView),data?b('锁定',lock):el('span'),b('关闭',()=>dialog.close())));
+  header.replaceChildren(stack(el('div','kr-brand','⚿  KEYRING'),el('div','kr-sub','钥匙环 · v1.1.1')),row(b('外观',appearanceView),data?b('锁定',lock):el('span'),b('关闭',()=>dialog.close())));
   nav.replaceChildren();body.replaceChildren();status.textContent=message;
   if(!data){nav.hidden=true;unlockView();return;}nav.hidden=false;
   for(const [id,label] of [['sites','站点'],['apps','应用'],['backup','备份'],['trash','回收站']])nav.append(b(label,()=>{tab=id;render();},tab===id?'kr-active':''));
@@ -75,10 +75,14 @@
   body.replaceChildren(title('迁移旧 API 配置'),small('API Config Manager · Lorenzzz-Elio。只读旧扩展设置，不请求任何 API、不删除或更改旧配置。'));
   if(!scan.found||!scan.total){body.append(el('div','kr-empty',scan.found?'旧管理器没有保存配置。':'此酒馆未检测到旧管理器的保存数据。'),b('返回',render));return;}
   const chosen=new Set(scan.items.map(x=>x.index)),list=el('div','kr-stack'),summary=el('div','kr-migration-summary'),buttons=[];
-  const update=()=>{const selected=scan.items.filter(x=>chosen.has(x.index));const plan=mergeLegacy(data,selected);summary.textContent='选中 '+selected.length+' / '+scan.total+' 条 · 新增 '+plan.stats.sites+' 个站点 · '+plan.stats.keys+' 把 Key · '+plan.stats.duplicates+' 把重复跳过';applyImport.disabled=!selected.length;};
+  const update=()=>{const selected=scan.items.filter(x=>chosen.has(x.index));const plan=mergeLegacy(data,selected);summary.textContent='选中 '+selected.length+' / '+scan.total+' 条 · 新增 '+plan.stats.sites+' 个站点 · '+plan.stats.keys+' 把 Key · '+plan.stats.duplicates+' 把重复跳过'+(selected.some(x=>C.isRemoteHttp(x.url))?' · '+selected.filter(x=>C.isRemoteHttp(x.url)).length+' 条远程 HTTP（仅存储）':'');applyImport.disabled=!selected.length;};
   for(const item of scan.items){
    const cb=el('input');cb.type='checkbox';cb.checked=true;cb.setAttribute('aria-label','导入 '+item.name);cb.onchange=()=>{if(cb.checked)chosen.add(item.index);else chosen.delete(item.index);update();};buttons.push([cb,item.index]);
-   const label=el('label','kr-legacy-item');const info=stack(el('strong','',item.name),small(item.url),small([item.group,item.model,item.key?'含密钥（不显示）':item.reason].filter(Boolean).join(' · ')));label.append(cb,info);list.append(label);
+   const label=el('div','kr-legacy-item'),info=stack(el('strong','',item.name)),address=small(item.url),notice=el('div','kr-http-warn','远程 HTTP · 可以保存，连接未经加密');
+   const originalUrl=item.url;
+   info.append(address,small([item.group,item.model,item.key?'含密钥（不显示）':item.reason].filter(Boolean).join(' · ')));
+   if(item.insecure){const upgrade=b('改为 HTTPS',()=>{if(item.url===originalUrl){if(!confirm('仅在服务商明确支持 HTTPS 时更改。不会发送请求，也不会自动测试。是否改为同主机、同路径的 HTTPS？'))return;item.url=C.root(originalUrl.replace(/^http:/,'https:'));upgrade.textContent='保留原 HTTP';}else{item.url=originalUrl;upgrade.textContent='改为 HTTPS';}address.textContent=item.url;notice.textContent=C.isRemoteHttp(item.url)?'远程 HTTP · 可以保存，连接未经加密':'HTTPS 地址已替换 · 尚未验证服务商是否支持';update();});info.append(notice,upgrade);}
+   label.append(cb,info);list.append(label);
   }
   const applyImport=b('导入所选',()=>run(async()=>{const selected=scan.items.filter(x=>chosen.has(x.index));if(!selected.length)return;const plan=mergeLegacy(data,selected);await persist(plan.data);tab='sites';expanded='';query='';group='';render();tell('迁移完成：新增 '+plan.stats.sites+' 个站点、'+plan.stats.keys+' 把 Key，跳过 '+plan.stats.duplicates+' 把重复密钥。');}),'kr-primary');
   body.append(summary,row(b('全选',()=>{for(const [cb,i] of buttons){cb.checked=true;chosen.add(i);}update();}),b('取消全选',()=>{for(const [cb] of buttons)cb.checked=false;chosen.clear();update();})),list);
@@ -89,6 +93,7 @@
  function siteCard(s){
   const card=el('section','kr-card'),head=b((s.pin?'★  ':'')+s.name+'  '+(expanded===s.id?'−':'+'),()=>{expanded=expanded===s.id?'':s.id;render();},'kr-cardhead');
   card.classList.toggle('kr-expanded',expanded===s.id);head.setAttribute('aria-expanded',String(expanded===s.id));card.append(head,small(s.url),small([s.group,s.keys.length+' 把钥匙',s.model||'未选择模型'].filter(Boolean).join(' · ')));
+  if(C.isRemoteHttp(s.url))card.append(el('div','kr-http-warn','远程 HTTP · 仅存储；原生连接需确认风险'));
   if(expanded!==s.id)return card;
   card.append(row(b('编辑',()=>siteForm(s)),b(s.pin?'取消置顶':'置顶',()=>mutate(n=>n.sites.find(x=>x.id===s.id).pin=!s.pin)),b('删除站点',()=>{if(confirm('移入回收站？原生酒馆已保存的密钥不会被删除。'))return mutate(n=>C.removeSite(n,s.id));},'kr-danger')));
   card.append(title('密钥'),b('+ 批量添加 Key',()=>keyForm(s),'kr-primary'));
@@ -104,7 +109,7 @@
  }
  function siteForm(s){
   const name=input('例如 Claude 中转站',s?.name),url=input('https://api.example.com/v1',s?.url),grp=input('例如 月卡',s?.group),note=area('购买渠道或备注',s?.note);
-  form(s?'编辑站点':'添加站点',[field('名称',name),field('API 根地址（含 /v1 如需要）',url),field('分组',grp),field('备注',note)],async()=>{const v=C.makeSite({name:name.value,url:url.value,group:grp.value,note:note.value});const n=structuredClone(data);if(n.sites.some(x=>x.url===v.url&&x.id!==s?.id))throw Error('该地址已存在，请在原站点添加密钥');if(s&&v.url!==s.url&&s.keys.length)throw Error('已有密钥的站点不能修改地址。为避免把密钥发送到错误站点，请新建站点。');if(s)Object.assign(n.sites.find(x=>x.id===s.id),{name:v.name,url:v.url,group:v.group,note:v.note});else n.sites.push(v);expanded=s?.id||v.id;await persist(n);render();tell('站点已保存');});
+  form(s?'编辑站点':'添加站点',[field('名称',name),field('API 根地址（含 /v1 如需要）',url),small('远程 HTTP 可存储；优先使用服务商提供的 HTTPS。'),field('分组',grp),field('备注',note)],async()=>{const v=C.makeSite({name:name.value,url:url.value,group:grp.value,note:note.value});const n=structuredClone(data);if(n.sites.some(x=>x.url===v.url&&x.id!==s?.id))throw Error('该地址已存在，请在原站点添加密钥');if(s&&v.url!==s.url&&s.keys.length)throw Error('已有密钥的站点不能修改地址。为避免把密钥发送到错误站点，请新建站点。');if(s)Object.assign(n.sites.find(x=>x.id===s.id),{name:v.name,url:v.url,group:v.group,note:v.note});else n.sites.push(v);expanded=s?.id||v.id;await persist(n);render();tell('站点已保存');});
  }
  function keyForm(s,k){
   const name=input('密钥名称',k?.name),value=k?null:area('一行一把 Key，自动去重'),note=area('备注',k?.note),expiry=input('',k?.expiry,'date'),st=select(['未测试','可用','停用','已耗尽','鉴权失败','限流','网络异常','待确认'].map(v=>[v,v]),k?.state||'未测试');
@@ -119,17 +124,17 @@
   body.replaceChildren(title('模型 · '+s.name),b('返回站点',render),field('手动添加模型',manual),field('别名',alias),b('添加',()=>mutate(n=>{const id=C.text(manual.value,500);if(!id)throw Error('请输入模型 ID');const x=n.sites.find(x=>x.id===s.id);if(!x.models.some(m=>m.id===id))x.models.push({id,alias:C.text(alias.value),favorite:false,hidden:false});if(!x.model)x.model=id;})),q,list);paint();
  }
  function modelChange(s,m,fn){return mutate(n=>fn(n.sites.find(x=>x.id===s.id).models.find(x=>x.id===m.id)));}
- async function test(s,k,models=false){if(['停用','已耗尽'].includes(k.state)&&!confirm('此密钥已停用或标记耗尽，仍要测试？'))return;await run(async()=>{tell('正在请求 '+s.url+' 的模型列表…');let res,start=performance.now();try{res=await C.request({s,k},'/models');}catch{await persist(updateState('网络异常'));render();tell('请求失败：可能为网络、CORS、重定向或超时，不代表 Key 耗尽。',true);return;}function updateState(state){const n=structuredClone(data);n.sites.find(x=>x.id===s.id).keys.find(x=>x.id===k.id).state=state;return n;}const valid=res.ok&&Array.isArray(res.data?.data),n=updateState(valid?'可用':res.ok?'待确认':C.statusFor(res.status)),dest=n.sites.find(x=>x.id===s.id);let count=0;if(valid){for(const m of res.data.data.slice(0,3000)){const id=C.text(m?.id,500);if(!id)continue;count++;if(!dest.models.some(x=>x.id===id))dest.models.push({id,alias:'',favorite:false,hidden:false});}if(!dest.model)dest.model=dest.models[0]?.id||'';}await persist(n);render();tell(valid?'模型接口成功 · '+count+' 个模型 · '+Math.round(performance.now()-start)+' ms（不代表生成权限）':'模型请求未确认：HTTP '+res.status,!valid);});}
+ async function test(s,k,models=false){C.requireDirectTransport(s.url);if(['停用','已耗尽'].includes(k.state)&&!confirm('此密钥已停用或标记耗尽，仍要测试？'))return;await run(async()=>{tell('正在请求 '+s.url+' 的模型列表…');let res,start=performance.now();try{res=await C.request({s,k},'/models');}catch{await persist(updateState('网络异常'));render();tell('请求失败：可能为网络、CORS、重定向或超时，不代表 Key 耗尽。',true);return;}function updateState(state){const n=structuredClone(data);n.sites.find(x=>x.id===s.id).keys.find(x=>x.id===k.id).state=state;return n;}const valid=res.ok&&Array.isArray(res.data?.data),n=updateState(valid?'可用':res.ok?'待确认':C.statusFor(res.status)),dest=n.sites.find(x=>x.id===s.id);let count=0;if(valid){for(const m of res.data.data.slice(0,3000)){const id=C.text(m?.id,500);if(!id)continue;count++;if(!dest.models.some(x=>x.id===id))dest.models.push({id,alias:'',favorite:false,hidden:false});}if(!dest.model)dest.model=dest.models[0]?.id||'';}await persist(n);render();tell(valid?'模型接口成功 · '+count+' 个模型 · '+Math.round(performance.now()-start)+' ms（不代表生成权限）':'模型请求未确认：HTTP '+res.status,!valid);});}
  async function generationTest(s,k){
-  const c=C.resolve(data,s.id,k.id,s.model);if(!c.model)throw Error('请先选择模型');
+  C.requireDirectTransport(s.url);const c=C.resolve(data,s.id,k.id,s.model);if(!c.model)throw Error('请先选择模型');
   if(!confirm('向 '+s.url+' 发送一条短测试消息？模型 '+c.model+'，可能产生费用。'))return;
   await run(async()=>{tell('正在发送一条测试消息…');let r;try{r=await C.request(c,'/chat/completions',{method:'POST',body:{model:c.model,messages:[{role:'user',content:'Reply OK.'}],max_tokens:8,stream:false}});}catch{tell('请求失败：网络、CORS、超时或重定向；未自动重试。',true);return;}
   const ok=r.ok&&Array.isArray(r.data?.choices)&&r.data.choices.length>0;const n=structuredClone(data),dest=n.sites.find(x=>x.id===s.id).keys.find(x=>x.id===k.id);dest.state=ok?'可用':r.ok?'待确认':C.statusFor(r.status);if(ok)dest.lastUsed=Date.now();await persist(n);render();tell(ok?'测试生成成功（未显示回复内容）':'测试生成未确认：HTTP '+r.status,!ok);
   });
  }
  async function apply(s){
-  const c=C.resolve(data,s.id,'',s.model);if(!c.model)throw Error('请先选择模型');if(!confirm('切换酒馆主对话至 '+s.name+'\n'+s.url+'\n'+c.model+'\n密钥将写入酒馆原生 secrets 库。继续？'))return;
-  await run(async()=>{tell('正在应用原生连接…');const [main,openai,secrets]=await Promise.all([import('/script.js'),import('/scripts/openai.js'),import('/scripts/secrets.js')]);const id=await nativeApply(c,{ctx:ctx(),main,openai,secrets,jq:globalThis.jQuery});const n=structuredClone(data);const k=n.sites.find(x=>x.id===s.id).keys.find(x=>x.id===c.k.id);k.lastUsed=Date.now();k.nativeId=id;await persist(n);render();tell('配置已应用，连接结果以酒馆原生 API 面板为准。');});
+  const c=C.resolve(data,s.id,'',s.model);if(!c.model)throw Error('请先选择模型');const insecure=C.isRemoteHttp(s.url);if(insecure&&!confirm('远程 HTTP 风险：API Key 与聊天内容可能被网络中间方看到或篡改。推荐使用服务商提供的 HTTPS。钥匙环不会直接请求 HTTP，仅在你明确同意后应用原生连接。仍然继续？'))return;if(!confirm('切换酒馆主对话至 '+s.name+'\n'+s.url+'\n'+c.model+'\n密钥将写入酒馆原生 secrets 库。继续？'))return;
+  await run(async()=>{tell('正在应用原生连接…');const [main,openai,secrets]=await Promise.all([import('/script.js'),import('/scripts/openai.js'),import('/scripts/secrets.js')]);const id=await nativeApply(c,{ctx:ctx(),main,openai,secrets,jq:globalThis.jQuery,allowInsecure:insecure});const n=structuredClone(data);const k=n.sites.find(x=>x.id===s.id).keys.find(x=>x.id===c.k.id);k.lastUsed=Date.now();k.nativeId=id;await persist(n);render();tell('配置已应用，连接结果以酒馆原生 API 面板为准。');});
  }
  function appsView(){
   body.append(title('应用绑定'),small('每个兼容脚本可以独立绑定站点、默认或固定密钥。不会自动修改其他插件。'),b('+ 新建绑定',()=>bindingForm(),'kr-primary'));
@@ -152,10 +157,10 @@
  function trashView(){body.append(title('回收站'),small('软删除的密钥仍保留在加密库。彻底删除仅影响 Keyring，不会撤销服务商或酒馆原生密钥。'));for(const t of data.trash){const x=el('section','kr-card');x.append(el('strong','',t.item.name),small((t.kind==='key'?'密钥':'站点')+' · '+new Date(t.at).toLocaleString()),row(b('恢复',()=>mutate(n=>C.restore(n,t.id))),b('彻底删除',()=>{if(confirm('永久删除此条目？'))return mutate(n=>n.trash=n.trash.filter(x=>x.id!==t.id));},'kr-danger')));body.append(x);}if(!data.trash.length)body.append(el('div','kr-empty','回收站为空'));else body.append(b('清空回收站',()=>{if(confirm('永久清空全部条目？'))return mutate(n=>n.trash=[]);},'kr-danger'));}
  // No raw credential API: apps receive only sanitized metadata and model responses.
  const api=Object.freeze({
-  version:'1.1.0',list:()=>data?data.bindings.map(a=>({name:a.name,enabled:a.enabled,site:data.sites.find(s=>s.id===a.siteId)?.name||null})):[],
+  version:'1.1.1',list:()=>data?data.bindings.map(a=>({name:a.name,enabled:a.enabled,site:data.sites.find(s=>s.id===a.siteId)?.name||null})):[],
   async request(name,messages,{maxTokens=512,signal}={}){
    if(!data||busy)throw Error('Keyring locked or busy');const a=data.bindings.find(x=>x.name===name&&x.enabled);if(!a)throw Error('Keyring binding not enabled');
-   const config=C.resolve(data,a.siteId,a.keyId,a.model);if(!config.model)throw Error('No model');
+   const config=C.resolve(data,a.siteId,a.keyId,a.model);C.requireDirectTransport(config.s.url);if(!config.model)throw Error('No model');
    if(!Array.isArray(messages)||!messages.length||JSON.stringify(messages).length>1000000)throw Error('Invalid messages');
    const scope=a.id+'|'+config.s.url+'|'+config.k.id+'|'+config.model;
    if(!grants.has(scope)){if(!confirm('Keyring 应用 '+a.name+' 请求授权\n'+config.s.name+' / '+config.model+'\n本次解锁期间允许发送非流式请求，可能计费。允许？'))throw Error('Permission denied');grants.add(scope);}

@@ -1,7 +1,9 @@
+import {isRemoteHttp} from './core.mjs';
 // Native adapter for stock SillyTavern 1.19.1 and current release.
 // Uses official modules; never calls findSecret or changes allowKeysExposure.
-export async function nativeApply(config, {ctx, main, openai, secrets, jq}){
+export async function nativeApply(config, {ctx, main, openai, secrets, jq, allowInsecure=false}){
  const {s,k,model}=config;
+ if(isRemoteHttp(s.url)&&allowInsecure!==true)throw Error('远程 HTTP 应用需要明确确认风险');
  if(!model)throw Error('请先设置默认模型');
  if(main.isGenerating?.() || ctx.isGenerating?.() || main.is_send_press)throw Error('酒馆正在生成，请稍后切换');
  if(!jq||!secrets.writeSecret||!secrets.SECRET_KEYS?.CUSTOM||!openai.oai_settings)throw Error('未找到兼容的原生密钥接口');
