@@ -1,4 +1,4 @@
-/* Keyring v1.1 — isolated, adaptive theme and density. */
+/* Keyring v1.2 — isolated, adaptive theme and density. */
 #kr-launch,#kr-quick{box-sizing:border-box;width:100%;margin:8px 0;padding:9px 12px;min-height:38px;font:inherit;color:var(--SmartThemeBodyColor,#e5e3de);background:color-mix(in srgb,var(--SmartThemeBodyColor,#e5e3de) 7%,transparent);border:1px solid var(--SmartThemeBorderColor,#777);border-radius:10px;cursor:pointer}
 #kr-dialog{
  --kr-base:#292b29;--kr-default-ink:#e8e9e4;--kr-default-accent:#a3bea9;
@@ -13,7 +13,7 @@
  color:var(--kr-fg);background:linear-gradient(var(--kr-bg),var(--kr-bg)),var(--kr-base);
  border:1px solid var(--kr-edge);border-radius:20px;width:min(880px,calc(100vw - 28px));max-width:calc(100vw - 28px);
  max-height:min(90dvh,860px);padding:0;overflow:auto;overscroll-behavior:contain;
- box-shadow:0 18px 60px #0005;font-family:inherit;font-size:1rem;line-height:1.45;text-align:left;
+ box-shadow:0 18px 60px #0005;font-family:inherit;font-size:var(--kr-font-size,16px);-webkit-text-size-adjust:100%;text-size-adjust:100%;line-height:1.45;text-align:left;
 }
 #kr-dialog[data-kr-scheme=light]{--kr-base:#f8f5f0;--kr-default-ink:#373234;--kr-default-accent:#936779;--kr-danger:var(--SmartThemeEmColor,#a23d49);color-scheme:light}
 #kr-dialog[data-kr-theme=light],#kr-dialog[data-kr-theme=dark]{--kr-fg:var(--kr-default-ink);--kr-bg:transparent;--kr-accent:var(--kr-default-accent)}
@@ -78,3 +78,11 @@
 #kr-dialog .kr-migration-actions>.kr-primary{flex:1}
 
 #kr-dialog .kr-http-warn{font-size:.79em;color:var(--kr-fg);background:color-mix(in srgb,#bc8e49 14%,transparent);border:1px solid color-mix(in srgb,#bc8e49 55%,transparent);padding:5px 8px;border-radius:7px;overflow-wrap:anywhere;}
+
+#kr-dialog .kr-range{flex:1;min-width:100px;width:auto;accent-color:var(--kr-accent);height:32px}
+#kr-dialog .kr-font-sample{padding:12px;border:1px solid var(--kr-edge);border-radius:8px;background:var(--kr-panel);font-size:1em}
+#kr-dialog .kr-trust{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:32px}
+#kr-dialog .kr-trust input{width:18px;height:18px;flex:0 0 18px;accent-color:var(--kr-accent)}
+#kr-dialog .kr-header{flex-wrap:wrap}
+#kr-dialog .kr-header>.kr-row{flex:0 1 auto;max-width:100%}
+#kr-dialog .kr-import-strip{flex-wrap:wrap}

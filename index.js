@@ -3,6 +3,7 @@
  const C=await import(new URL('./core.mjs',import.meta.url));
  const {nativeApply}=await import(new URL('./native.mjs',import.meta.url));
  const {scanLegacy,mergeLegacy}=await import(new URL('./legacy.mjs',import.meta.url));
+ const D=await import(new URL('./device.mjs',import.meta.url));
  const MODULE='keyring_v1',UI_MODULE='keyring_ui_v1';
  if(document.getElementById('kr-launch'))return;
  const ctx=()=>globalThis.SillyTavern?.getContext?.();
@@ -15,7 +16,8 @@
  const small=t=>el('div','kr-muted',t);
  const title=t=>el('h3','',t);
  const prefs=()=>getStore()[UI_MODULE]||{};
- const theme=()=>{const v=prefs(),mode=['auto','light','dark'].includes(v.mode)?v.mode:'auto';let light=mode==='light';if(mode==='auto'){const probe=el('span');probe.style.color='var(--SmartThemeBodyColor, #e5e3de)';dialog.append(probe);const c=getComputedStyle(probe).color.match(/[\d.]+/g)?.map(Number)||[229,227,222];probe.remove();light=(c[0]*.2126+c[1]*.7152+c[2]*.0722)<140;}dialog.dataset.krTheme=mode;dialog.dataset.krScheme=mode==='dark'?'dark':light?'light':'dark';dialog.dataset.krDensity=v.density==='compact'?'compact':'comfortable';};
+ const fontSize=v=>Math.max(12,Math.min(22,Number(v)||16));
+ const theme=()=>{const v=prefs(),mode=['auto','light','dark'].includes(v.mode)?v.mode:'auto';let light=mode==='light';if(mode==='auto'){const probe=el('span');probe.style.color='var(--SmartThemeBodyColor, #e5e3de)';dialog.append(probe);const c=getComputedStyle(probe).color.match(/[\d.]+/g)?.map(Number)||[229,227,222];probe.remove();light=(c[0]*.2126+c[1]*.7152+c[2]*.0722)<140;}dialog.dataset.krTheme=mode;dialog.dataset.krScheme=mode==='dark'?'dark':light?'light':'dark';dialog.dataset.krDensity=v.density==='compact'?'compact':'comfortable';dialog.style.setProperty('--kr-font-size',fontSize(v.fontSize)+'px');};
  const b=(label,fn,cls='')=>{const x=el('button','kr-btn '+cls,label);x.type='button';x.onclick=()=>{if(!busy)Promise.resolve().then(fn).catch(e=>tell(e.message||'操作失败',true));};return x;};
  const input=(placeholder,value='',type='text')=>{const x=el('input','kr-input');x.type=type;x.placeholder=placeholder;x.value=value;x.autocomplete='off';x.spellcheck=false;return x;};
  const area=(placeholder,value='')=>{const x=el('textarea','kr-input');x.placeholder=placeholder;x.value=value;x.autocomplete='off';x.spellcheck=false;return x;};
@@ -34,26 +36,46 @@
  dialog.addEventListener('pointerdown',touch);dialog.addEventListener('keydown',touch);
  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>{body.replaceChildren();});
  function store(){return getStore()[MODULE];}
- async function persist(next,pw=password){const cipher=await C.seal(next,pw);if(!getStore())throw Error('酒馆设置接口不可用');getStore()[MODULE]=cipher;ctx().saveSettingsDebounced();data=next;grants.clear();touch();}
+ async function persist(next,pw=password,rotate=false){const old=store()?.deviceVaultId;const cipher=await C.seal(next,pw);cipher.deviceVaultId=!rotate&&D.validId(old)?old:D.newId();if(!getStore())throw Error('酒馆设置接口不可用');getStore()[MODULE]=cipher;ctx().saveSettingsDebounced();data=next;grants.clear();touch();if(rotate&&D.validId(old))await D.forget(old).catch(()=>{});}
  async function run(fn){if(busy)return;busy=true;dialog.setAttribute('aria-busy','true');try{await fn();}catch(e){tell(e.message||'操作失败',true);}finally{busy=false;dialog.removeAttribute('aria-busy');touch();}}
  async function mutate(fn,msg='已保存（等待酒馆同步）'){await run(async()=>{const next=structuredClone(data);fn(next);await persist(next);render();tell(msg);});}
  function form(head,fields,save,back=render){body.replaceChildren(title(head),...fields,row(b('返回',back),b('保存',()=>run(save),'kr-primary')));}
  function download(obj,name){const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download=name;d.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);}
  function render(){
   theme();
-  header.replaceChildren(stack(el('div','kr-brand','⚿  KEYRING'),el('div','kr-sub','钥匙环 · v1.1.1')),row(b('外观',appearanceView),data?b('锁定',lock):el('span'),b('关闭',()=>dialog.close())));
+  header.replaceChildren(stack(el('div','kr-brand','⚿  KEYRING'),el('div','kr-sub','钥匙环 · v1.2.0')),row(b('外观',appearanceView),data?b('锁定',lock):el('span'),b('关闭',()=>dialog.close())));
   nav.replaceChildren();body.replaceChildren();status.textContent=message;
   if(!data){nav.hidden=true;unlockView();return;}nav.hidden=false;
   for(const [id,label] of [['sites','站点'],['apps','应用'],['backup','备份'],['trash','回收站']])nav.append(b(label,()=>{tab=id;render();},tab===id?'kr-active':''));
   if(tab==='sites')sitesView();if(tab==='apps')appsView();if(tab==='backup')backupView();if(tab==='trash')trashView();
  }
+ async function rememberCurrent(){
+  if(!D.validId(store()?.deviceVaultId))await persist(data,password);
+  await D.remember(store().deviceVaultId,password);
+ }
  function unlockView(){
   const existed=!!store(),p=input('至少 8 个字符','','password'),p2=input('再次输入','','password');
-  body.append(title(existed?'解锁你的钥匙环':'创建你的钥匙环'),small('密钥使用 AES-256-GCM 加密后保存在酒馆服务端。密码不会保存；忘记密码无法恢复。'),field('主密码',p));
+  const trust=el('input');trust.type='checkbox';
+  const label=el('label','kr-trust');label.append(trust,el('span','','记住本机（下次一键解锁）'));
+  body.append(title(existed?'解锁你的钥匙环':'创建你的钥匙环'),small('密钥库加密保存在酒馆服务端。请妥善保存主密码；未记住本机且忘记密码时无法恢复。'),field('主密码',p));
   if(!existed)body.append(field('确认密码',p2));
-  const go=()=>run(async()=>{C.secure();const v=p.value;if(!existed&&v!==p2.value)throw Error('两次密码不一致');if(existed){const decrypted=await C.unseal(store(),v);validateFull(decrypted);data=decrypted;password=v;}else{await persist(C.fresh(),v);password=v;}p.value='';p2.value='';touch();render();tell('已解锁');});
-  body.append(b(existed?'解锁':'创建',go,'kr-primary'));if(existed)body.append(b('下载现有加密库',()=>download(store(),'Keyring-locked-backup.json')));p.addEventListener('keydown',e=>{if(e.key==='Enter')go();});
+  body.append(label,small('仅在私人设备启用：能访问此浏览器的人或同源脚本也可能解锁。不会跨设备同步。'));
+  const go=()=>run(async()=>{C.secure();const v=p.value;if(!existed&&v!==p2.value)throw Error('两次密码不一致');if(existed){const decrypted=await C.unseal(store(),v);validateFull(decrypted);data=decrypted;password=v;}else{await persist(C.fresh(),v);password=v;}p.value='';p2.value='';let msg='已解锁';if(trust.checked){try{await rememberCurrent();msg='已解锁 · 已记住本机';}catch{msg='已解锁，但此浏览器无法记住本机。请保留主密码。';}}touch();render();tell(msg);});
+  body.append(b(existed?'解锁':'创建',go,'kr-primary'));
+  const id=store()?.deviceVaultId;
+  if(existed&&D.validId(id)){
+   const quick=b('本机快速解锁',()=>run(async()=>{const envelope=store();if(envelope?.deviceVaultId!==id)throw Error('密钥库已更改，请手动解锁');let v;try{v=await D.unlock(id);const decrypted=await C.unseal(envelope,v);validateFull(decrypted);if(store()!==envelope)throw Error('密钥库已更改');data=decrypted;password=v;}catch{throw Error('本机快速解锁失败，请使用主密码');}p.value='';p2.value='';touch();render();tell('已快速解锁');}),'kr-primary');
+   const revoke=b('取消本机记住',()=>run(async()=>{await D.forget(id);render();tell('已取消本机记住');}));
+   const controls=row(quick,revoke);controls.hidden=true;body.append(controls);D.has(id).then(ok=>{if(controls.isConnected)controls.hidden=!ok;}).catch(()=>{});
+  }
+  if(existed)body.append(b('下载现有加密库',()=>download(store(),'Keyring-locked-backup.json')));p.addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   if(!globalThis.crypto?.subtle)body.append(small('此页面不支持 WebCrypto：请改用 HTTPS 或本机 localhost，手机通过普通局域网 HTTP 无法解锁。'));
+ }
+ function deviceView(){
+  const id=store()?.deviceVaultId,info=small('正在检查本机授权…');
+  body.replaceChildren(title('解锁设置'),info,small('本机记住仅用于当前浏览器及酒馆地址。锁定后仍可一键解锁；不适合共享设备，不能防御同源恶意插件。忘记密码但能快速解锁时，可前往备份页更换主密码。'),row(b('记住本机',()=>{if(!confirm('仅建议在私人设备启用，任何能访问本浏览器的人都可能解锁。继续？'))return;return run(async()=>{await rememberCurrent();deviceView();tell('已记住本机');});},'kr-primary'),b('取消本机记住',()=>run(async()=>{await D.forget(id);deviceView();tell('已取消本机记住');}))),b('返回',render));
+  if(!D.validId(id)){info.textContent='本机尚未授权';return;}
+  D.has(id).then(ok=>info.textContent=ok?'本机已授权快速解锁':'本机尚未授权').catch(()=>info.textContent='此环境无法读取本机授权');
  }
  function sitesView(){
   const search=input('搜索名称、地址、分组、模型',query),groups=[...new Set(data.sites.map(s=>s.group).filter(Boolean))];
@@ -67,7 +89,11 @@
  }
  function appearanceView(){
   const p=prefs(),mode=select([['auto','跟随酒馆主题'],['light','浅色'],['dark','深色']],p.mode||'auto'),density=select([['comfortable','舒适'],['compact','紧凑']],p.density||'comfortable');
-  body.replaceChildren(title('外观设置'),small('默认继承酒馆主题色与字体；手动浅色/深色仅影响钥匙环。'),field('配色',mode),field('列表密度',density),row(b('返回',render),b('保存外观',()=>{getStore()[UI_MODULE]={mode:mode.value,density:density.value};ctx().saveSettingsDebounced();render();tell('外观已更新');},'kr-primary')));
+  const size=input('',String(fontSize(p.fontSize)),'range');size.min='12';size.max='22';size.step='1';size.className='kr-range';
+  const sample=el('div','kr-font-sample','字号预览 · Keyring 钥匙环'),value=el('strong','',size.value+' px');
+  const preview=()=>{value.textContent=size.value+' px';dialog.style.setProperty('--kr-font-size',size.value+'px');};size.oninput=preview;
+  body.replaceChildren(title('外观设置'),small('继承酒馆字体和主题色；独立字号只影响钥匙环面板。'),field('配色',mode),field('列表密度',density),field('字号',row(size,value)),sample,b('恢复默认字号',()=>{size.value='16';preview();}),row(b('返回',render),b('保存外观',()=>{getStore()[UI_MODULE]={...prefs(),mode:mode.value,density:density.value,fontSize:fontSize(size.value)};ctx().saveSettingsDebounced();render();tell('外观已更新');},'kr-primary')));
+  if(data)body.append(b('解锁设置 · 记住本机',deviceView));
  }
  function legacyView(){
   if(!data)throw Error('请先解锁钥匙环');
@@ -151,13 +177,13 @@
   const exportPw=input('至少 8 字符（可与主密码不同）','','password');const scope=select([['','全部站点（完整备份）'],...data.sites.map(s=>[s.id,s.name])],'');
   body.append(title('迁移旧 API 配置'),b('扫描旧 API 管理器',legacyView,'kr-primary'),small('从同一酒馆内 API Config Manager 的保存数据迁移。'),title('加密完整备份'),small('包含站点、密钥、模型、绑定与回收站。请妥善保管密码。'),field('备份密码',exportPw),field('导出范围',scope),b('导出加密 JSON',()=>run(async()=>{const selected=scope.value?{...C.fresh(),sites:data.sites.filter(s=>s.id===scope.value),bindings:data.bindings.filter(a=>a.siteId===scope.value),trash:data.trash.filter(t=>t.siteId===scope.value||t.item?.id===scope.value)}:data;const o=await C.seal(selected,exportPw.value);download(o,'Keyring-backup-'+new Date().toISOString().slice(0,10)+'.json');exportPw.value='';tell('已发起加密备份下载');}),'kr-primary'),title('无密钥分享'),small('仅站点地址、名称、分组和模型信息；不含备注、密钥、绑定及回收站。'),b('导出站点配置',()=>{if(confirm('名称、地址、模型、分组会明文导出，请确认没有在这些字段填写敏感信息。'))download(C.publicData(data),'Keyring-public.json');}),title('导入 / 迁移'),field('JSON 文件',choose),field('加密文件密码（明文格式留空）',pw),b('预览导入',()=>run(async()=>{const f=choose.files[0];if(!f)throw Error('请选择文件');if(f.size>12*1024*1024)throw Error('文件过大');let raw;try{raw=JSON.parse(await f.text());}catch{throw Error('JSON 解析失败');}const encrypted=raw?.format==='keyring-encrypted-v1';if(encrypted){raw=await C.unseal(raw,pw.value);validateFull(raw);}pw.value='';const merged=C.merge(data,raw),st=merged.stats;
   body.replaceChildren(title('导入预览'),small('新增 '+st.sites+' 个站点 · '+st.keys+' 把密钥 · 跳过 '+st.duplicates+' 把重复密钥 · '+st.bindings+' 个绑定。合并保留当前同地址站点设置；不合并回收站。'),row(b('取消',render),b('合并导入',()=>run(async()=>{await persist(merged.data);grants.clear();render();tell('导入完成');}),'kr-primary')));
-  if(encrypted)body.append(small('完整恢复会替换当前库，包括回收站；已导入的原生密钥 ID 将清除，应用绑定停用。建议先备份当前库。'),b('完整恢复（替换）',()=>{if(!confirm('确定替换当前整个密钥库？此操作不可撤销。'))return;return run(async()=>{const n=structuredClone(raw);for(const s of [...n.sites,...n.trash.filter(t=>t.kind==='site').map(t=>t.item)])for(const k of s.keys)delete k.nativeId;for(const t of n.trash.filter(t=>t.kind==='key'))delete t.item.nativeId;for(const a of n.bindings)a.enabled=false;await persist(n);grants.clear();render();tell('完整恢复成功');});},'kr-danger'));
- })),title('修改主密码'),b('更换密码',()=>{const p=input('新密码','','password'),p2=input('确认','','password');form('更换主密码',[field('新密码',p),field('再次输入',p2)],async()=>{if(p.value!==p2.value)throw Error('密码不一致');await persist(data,p.value);password=p.value;render();tell('密码已更新；旧备份仍使用旧密码');});}));
+  if(encrypted)body.append(small('完整恢复会替换当前库，包括回收站；已导入的原生密钥 ID 将清除，应用绑定停用。建议先备份当前库。'),b('完整恢复（替换）',()=>{if(!confirm('确定替换当前整个密钥库？此操作不可撤销。'))return;return run(async()=>{const n=structuredClone(raw);for(const s of [...n.sites,...n.trash.filter(t=>t.kind==='site').map(t=>t.item)])for(const k of s.keys)delete k.nativeId;for(const t of n.trash.filter(t=>t.kind==='key'))delete t.item.nativeId;for(const a of n.bindings)a.enabled=false;await persist(n,password,true);grants.clear();render();tell('完整恢复成功；旧本机授权已失效');});},'kr-danger'));
+ })),title('解锁设置'),b('记住本机 / 取消授权',deviceView),title('修改主密码'),b('更换密码',()=>{const p=input('新密码','','password'),p2=input('确认','','password');form('更换主密码',[field('新密码',p),field('再次输入',p2)],async()=>{if(p.value!==p2.value)throw Error('密码不一致');await persist(data,p.value,true);password=p.value;render();tell('密码已更新；旧本机授权已失效，请重新授权。旧备份仍使用旧密码');});}));
  }
  function trashView(){body.append(title('回收站'),small('软删除的密钥仍保留在加密库。彻底删除仅影响 Keyring，不会撤销服务商或酒馆原生密钥。'));for(const t of data.trash){const x=el('section','kr-card');x.append(el('strong','',t.item.name),small((t.kind==='key'?'密钥':'站点')+' · '+new Date(t.at).toLocaleString()),row(b('恢复',()=>mutate(n=>C.restore(n,t.id))),b('彻底删除',()=>{if(confirm('永久删除此条目？'))return mutate(n=>n.trash=n.trash.filter(x=>x.id!==t.id));},'kr-danger')));body.append(x);}if(!data.trash.length)body.append(el('div','kr-empty','回收站为空'));else body.append(b('清空回收站',()=>{if(confirm('永久清空全部条目？'))return mutate(n=>n.trash=[]);},'kr-danger'));}
  // No raw credential API: apps receive only sanitized metadata and model responses.
  const api=Object.freeze({
-  version:'1.1.1',list:()=>data?data.bindings.map(a=>({name:a.name,enabled:a.enabled,site:data.sites.find(s=>s.id===a.siteId)?.name||null})):[],
+  version:'1.2.0',list:()=>data?data.bindings.map(a=>({name:a.name,enabled:a.enabled,site:data.sites.find(s=>s.id===a.siteId)?.name||null})):[],
   async request(name,messages,{maxTokens=512,signal}={}){
    if(!data||busy)throw Error('Keyring locked or busy');const a=data.bindings.find(x=>x.name===name&&x.enabled);if(!a)throw Error('Keyring binding not enabled');
    const config=C.resolve(data,a.siteId,a.keyId,a.model);C.requireDirectTransport(config.s.url);if(!config.model)throw Error('No model');
