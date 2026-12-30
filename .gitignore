@@ -1,0 +1,11 @@
+# Never commit real credential backups or local secrets
+.env
+.env.*
+secrets.json
+settings.json
+Keyring-backup-*.json
+Keyring-locked-backup.json
+Keyring-public.json
+Keyring-site.json
+*.zip
+node_modules/

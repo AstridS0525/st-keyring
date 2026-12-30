@@ -1,0 +1,11 @@
+{
+  "display_name": "Keyring · 钥匙环",
+  "loading_order": 90,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Sol & Luna",
+  "version": "1.0.0",
+  "homePage": "https://github.com/AstridS0525/st-keyring"
+}
